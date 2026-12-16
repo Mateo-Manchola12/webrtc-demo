@@ -7,7 +7,7 @@ import tseslint from 'typescript-eslint'
 
 export default defineConfig([
   {
-    ignores: ['dist/**', 'node_modules/**', '.angular/**', 'coverage/**', '*.config.js', '*.config.ts'],
+    ignores: ['dist/**', 'docs/dist/**', 'node_modules/**', '.angular/**', 'coverage/**', '*.config.js', '*.config.ts'],
   },
   {
     files: ['**/*.ts'],

@@ -19,5 +19,7 @@
     "source.organizeImports": "always"
   },
   "eslint.validate": ["typescript", "javascript", "html"],
-  "cSpell.words": ["webrtc", "signaling", "stun", "turn"]
+  "markdown.marp.themes": ["./docs/theme.css"],
+  "markdown.marp.html": "default",
+  "cSpell.words": ["webrtc", "signaling", "stun", "turn", "marp"]
 }

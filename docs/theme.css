@@ -1,0 +1,61 @@
+/* @theme webrtc-talk */
+
+@import 'default';
+
+:root {
+  --bg-color: #0f172a;
+  --text-color: #f8fafc;
+  --muted-color: #94a3b8;
+  --accent-color: #3b82f6;
+  --code-bg: #1e293b;
+}
+
+section {
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  padding: 56px 72px;
+}
+
+section h1,
+section h2,
+section h3 {
+  color: var(--text-color);
+}
+
+section h1 {
+  color: var(--accent-color);
+}
+
+section.lead {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+
+section.lead p {
+  color: var(--muted-color);
+  font-size: 1.2em;
+}
+
+section code {
+  background-color: var(--code-bg);
+  color: #93c5fd;
+}
+
+section pre {
+  background-color: var(--code-bg);
+  border: 1px solid #334155;
+  border-radius: 10px;
+}
+
+section::after {
+  color: var(--muted-color);
+  font-size: 0.75em;
+}
