@@ -5,7 +5,9 @@ import {
   writeResponseToNodeResponse,
 } from '@angular/ssr/node'
 import express from 'express'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
+import { setupSignaling } from './signaling'
 
 const browserDistFolder = join(import.meta.dirname, '../browser')
 
@@ -57,12 +59,16 @@ app.use((req, res, next) => {
  */
 if (isMainModule(import.meta.url) || process.env['pm_id']) {
   const port = process.env['PORT'] || 4000
-  app.listen(port, (error) => {
-    if (error) {
-      throw error
-    }
+  const httpServer = createServer(app)
 
-    console.info(`Node Express server listening on http://localhost:${String(port)}`)
+  setupSignaling(httpServer)
+
+  httpServer.on('error', (error) => {
+    throw error
+  })
+
+  httpServer.listen(port, () => {
+    console.info(`Node Express + Socket.IO signaling server listening on http://localhost:${String(port)}`)
   })
 }
 

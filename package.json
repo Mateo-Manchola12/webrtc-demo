@@ -8,6 +8,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "serve:ssr:webrtc-demo": "node dist/webrtc-demo/server/server.mjs",
+    "demo": "npm run build && npm run serve:ssr:webrtc-demo",
     "slides:watch": "marp --watch --server docs/ --theme-set docs/theme.css --html",
     "slides:html": "marp docs/presentation.md --theme-set docs/theme.css --html -o docs/dist/presentation.html",
     "slides:pdf": "marp docs/presentation.md --theme-set docs/theme.css --html --allow-local-files -o docs/dist/presentation.pdf",
@@ -35,6 +36,8 @@
     "@angular/ssr": "^22.1.5",
     "express": "^5.1.0",
     "rxjs": "~7.8.0",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
