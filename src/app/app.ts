@@ -1,12 +1,8 @@
-import { Component, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component } from '@angular/core'
 
 @Component({
-  imports: [RouterOutlet],
+  imports: [],
   selector: 'app-root',
-  styleUrl: './app.css',
-  templateUrl: './app.html',
+  template: `<h1>hello</h1>`,
 })
-export class App {
-  protected readonly title = signal('webrtc-demo');
-}
+export class App {}
