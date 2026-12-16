@@ -1,8 +1,9 @@
 import { Component } from '@angular/core'
+import { RouterOutlet } from '@angular/router'
 
 @Component({
-  imports: [],
+  imports: [RouterOutlet],
   selector: 'app-root',
-  template: `<h1>hello</h1>`,
+  template: `<router-outlet></router-outlet>`,
 })
 export class App {}
