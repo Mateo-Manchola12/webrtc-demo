@@ -1,8 +1,9 @@
 import { inject, Injectable, signal } from '@angular/core'
 import { SocketService } from './socket.service'
-interface ChatMessage {
+
+export interface ChatMessage {
   id: number
-  sender: 'local' | 'remote'
+  sender: 'local' | 'remote' | 'system'
   text: string
   time: Date
 }
@@ -12,6 +13,7 @@ interface ChatMessage {
 })
 export class MessageService {
   private readonly socketService = inject(SocketService)
+  private nextId = 1
 
   private readonly _messages = signal<ChatMessage[]>([])
   readonly messages = this._messages.asReadonly()
@@ -20,30 +22,40 @@ export class MessageService {
     this.registerSocketEvents()
   }
 
-  registerSocketEvents() {
+  private registerSocketEvents(): void {
     const socket = this.socketService.socket()
     if (!socket) return
 
     socket.on('peer-joined', () => {
-      this._messages.update((messages) =>
-        messages.concat({
-          id: messages.length + 1,
-          sender: 'remote',
-          text: 'Una nueva persona se ha unido.',
-          time: new Date(),
-        }),
-      )
+      this.addMessage('system', 'Una nueva persona se ha unido a la sala.')
+    })
+
+    socket.on('peer-left', () => {
+      this.addMessage('system', 'La otra persona ha salido de la sala.')
     })
   }
 
-  sendMessage(text: string) {
-    this._messages.update((messages) =>
-      messages.concat({
-        id: messages.length + 1,
-        sender: 'local',
+  sendMessage(text: string): void {
+    this.addMessage('local', text)
+  }
+
+  addRemoteMessage(text: string): void {
+    this.addMessage('remote', text)
+  }
+
+  clearMessages(): void {
+    this._messages.set([])
+  }
+
+  private addMessage(sender: ChatMessage['sender'], text: string): void {
+    this._messages.update((messages) => [
+      ...messages,
+      {
+        id: this.nextId++,
+        sender,
         text,
         time: new Date(),
-      }),
-    )
+      },
+    ])
   }
 }

@@ -49,6 +49,7 @@ export class RoomService {
   }
 
   leaveRoom(): void {
+    if (!this._room()) return
     this.socketService.socket()?.emit('leave-room')
     this._room.set(null)
   }
