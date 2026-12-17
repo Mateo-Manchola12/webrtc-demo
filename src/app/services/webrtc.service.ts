@@ -11,11 +11,12 @@ import { SocketService } from './socket.service'
  *
  * Flujo completo de señalización entre los dos participantes (Creador vs Invitado):
  * 1. El invitado entra a la sala -> el servidor avisa al creador con `peer-joined`.
- * 2. El creador llama a `createOffer()` y emite `offer` hacia la sala.
- * 3. El invitado recibe `offer` -> llama a `handleOffer()` y emite `answer`.
- * 4. El creador recibe `answer` -> llama a `handleAnswer()` para cerrar la negociación SDP.
+ * 2. El creador llama a `createOffer()`, guarda su `localDescription` y emite `offer`.
+ * 3. El invitado recibe `offer` -> guarda `remoteDescription`, crea `answer` y lo emite.
+ * 4. El creador recibe `answer` -> guarda `remoteDescription` cerrando la negociación SDP.
  * 5. En paralelo, ambos intercambian rutas de red con `sendIceCandidate()` / `handleIceCandidate()`.
- * 6. Si alguien sale, el servidor emite `peer-left` y llamamos a `closeConnection()`.
+ * 6. Cuando el stream local llega tarde (por permisos de cámara), se renegocia automáticamente.
+ * 7. Si alguien sale, el servidor emite `peer-left` y cerramos la conexión con `closeConnection()`.
  */
 @Injectable({
   providedIn: 'root',
@@ -31,6 +32,13 @@ export class WebrtcService {
 
   /** Stream de cámara y micrófono del usuario local que enviaremos al otro peer. */
   private localStream: MediaStream | null = null
+
+  /**
+   * Cola temporal de candidatos ICE recibidos antes de haber aplicado `setRemoteDescription()`.
+   * WebRTC exige tener la descripción remota antes de llamar a `addIceCandidate()`, así que los
+   * guardamos aquí y los aplicamos en cuanto `setRemoteDescription()` termina.
+   */
+  private pendingIceCandidates: RTCIceCandidateInit[] = []
 
   /**
    * Stream remoto (vídeo y audio) recibido desde el otro participante a través de `pc.ontrack`.
@@ -59,7 +67,7 @@ export class WebrtcService {
 
   /**
    * Crea e inicializa una nueva `RTCPeerConnection` usando `RTC_CONFIG` (STUN/TURN)
-   * y engancha los listeners básicos para seguir su ciclo de vida.
+   * y engancha los listeners básicos para seguir su ciclo de vida y recibir media remota.
    *
    * - Si se ejecuta en SSR (servidor Node), devuelve `null`.
    * - Si ya existía una conexión previa, la cierra antes para no dejar conexiones huérfanas.
@@ -130,16 +138,22 @@ export class WebrtcService {
   /**
    * Registra (o limpia) el `MediaStream` local de cámara y micrófono que se enviará por WebRTC.
    *
-   * Si la `RTCPeerConnection` ya estaba creada cuando llega el stream (por ejemplo, si el
-   * usuario tardó unos segundos en aceptar el permiso de cámara), adjunta sus tracks al momento.
+   * Si la `RTCPeerConnection` ya estaba negociada cuando llega el stream (por ejemplo, cuando el
+   * invitado tarda unos segundos en aceptar el permiso de cámara), adjunta las pistas nuevas y
+   * dispara una renegociación para que el otro peer empiece a recibir el vídeo y audio.
    *
    * @param stream Stream obtenido con `getUserMedia()`, o `null` al liberar la cámara.
    */
   setLocalStream(stream: MediaStream | null): void {
     this.localStream = stream
 
-    if (stream && this.peerConnection) {
-      this.attachLocalTracks(this.peerConnection)
+    if (!stream || !this.peerConnection) return
+
+    const addedTracks = this.attachLocalTracks(this.peerConnection)
+
+    // Si añadimos pistas nuevas sobre una conexión ya negociada, enviamos un nuevo Offer
+    if (addedTracks > 0 && this.peerConnection.signalingState === 'stable' && this.peerConnection.remoteDescription) {
+      void this.renegotiate()
     }
   }
 
@@ -150,18 +164,23 @@ export class WebrtcService {
    * Comprueba los senders existentes para no añadir la misma pista dos veces.
    *
    * @param pc Conexión WebRTC destino donde registrar las pistas locales.
+   * @returns Número de pistas nuevas añadidas a la conexión.
    */
-  private attachLocalTracks(pc: RTCPeerConnection): void {
-    if (!this.localStream) return
+  private attachLocalTracks(pc: RTCPeerConnection): number {
+    if (!this.localStream) return 0
 
     const existingTracks = new Set(pc.getSenders().map((sender) => sender.track))
+    let addedCount = 0
 
     for (const track of this.localStream.getTracks()) {
       if (existingTracks.has(track)) continue
 
       pc.addTrack(track, this.localStream)
+      addedCount++
       console.info(`[WebRTC] Track local añadido a RTCPeerConnection (${track.kind})`)
     }
+
+    return addedCount
   }
 
   /**
@@ -177,25 +196,24 @@ export class WebrtcService {
     // 1. Lo recibe el CREADOR cuando entra la segunda persona a la sala
     socket.on('peer-joined', ({ peerId }) => {
       console.info(`[WebRTC] 1. Evento "peer-joined" recibido (peerId: ${peerId}) → iniciando oferta`)
-      this.createOffer()
+      void this.createOffer()
     })
 
-    // 2. Lo recibe el INVITADO cuando el creador le envía su Offer SDP
+    // 2. Lo recibe el INVITADO (o cualquier peer ante una renegociación) cuando llega un Offer SDP
     socket.on('offer', (payload) => {
       console.info(`[WebRTC] 3. Evento "offer" recibido de la sala ${payload.roomCode}`)
-      this.handleOffer(payload)
+      void this.handleOffer(payload)
     })
 
-    // 3. Lo recibe el CREADOR cuando el invitado responde con su Answer SDP
+    // 3. Lo recibe quien envió el Offer cuando el otro peer responde con su Answer SDP
     socket.on('answer', (payload) => {
       console.info(`[WebRTC] 5. Evento "answer" recibido de la sala ${payload.roomCode}`)
-      this.handleAnswer(payload)
+      void this.handleAnswer(payload)
     })
 
     // 4. Lo reciben AMBOS cada vez que el otro peer descubre una ruta de red (ICE)
     socket.on('ice-candidate', (payload) => {
-      console.info(`[WebRTC] Evento "ice-candidate" recibido de la sala ${payload.roomCode}`)
-      this.handleIceCandidate(payload)
+      void this.handleIceCandidate(payload)
     })
 
     // 5. Lo recibe el peer restante cuando la otra persona sale o se desconecta
@@ -206,69 +224,111 @@ export class WebrtcService {
   }
 
   /**
-   * [CREADOR] Inicia la negociación WebRTC preparando la conexión y enviando un Offer SDP.
+   * [CREADOR] Inicia la negociación WebRTC creando la `RTCPeerConnection`, generando el
+   * Offer SDP real, aplicándolo como descripción local y enviándolo al invitado por Socket.IO.
    *
-   * Estado actual (Placeholder):
-   * Crea la `RTCPeerConnection` y emite un `offer` vacío para comprobar que la cadena
-   * de señalización entre ambos navegadores funciona antes de añadir audio/vídeo real.
+   * `offerToReceiveAudio` y `offerToReceiveVideo` aseguran que podamos recibir el vídeo y audio
+   * remoto incluso si este navegador no tiene cámara o el usuario denegó permisos.
    */
-  createOffer(): void {
+  async createOffer(): Promise<void> {
     const roomCode = this.roomService.room()
     const socket = this.socketService.socket()
     if (!roomCode || !socket) return
 
-    this.initPeerConnection()
+    const pc = this.initPeerConnection()
+    if (!pc) return
 
-    // TODO (Hito 2): Sustituir el placeholder por la creación real del Offer SDP:
-    //   const offer = await pc.createOffer()
-    //   await pc.setLocalDescription(offer)
-    const placeholderOffer: RTCSessionDescriptionInit = { type: 'offer', sdp: '' }
+    try {
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      })
 
-    console.info(`[WebRTC] 2. Emitiendo evento "offer" (placeholder) a la sala ${roomCode}`)
-    socket.emit('offer', { roomCode, sdp: placeholderOffer })
+      // Guardar el Offer localmente dispara la búsqueda de candidatos ICE (`pc.onicecandidate`)
+      await pc.setLocalDescription(offer)
+
+      console.info(`[WebRTC] 2. Emitiendo "offer" SDP real a la sala ${roomCode}`)
+      socket.emit('offer', { roomCode, sdp: offer })
+    } catch (error) {
+      console.error('[WebRTC] Error al crear o enviar el Offer:', error)
+    }
   }
 
   /**
-   * [INVITADO] Recibe el Offer SDP del creador, prepara su conexión y responde con un Answer SDP.
-   *
-   * Estado actual (Placeholder):
-   * Crea la `RTCPeerConnection` y emite un `answer` vacío para completar el recorrido
-   * de prueba del intercambio de eventos.
-   *
-   * @param payload Código de sala y descripción SDP recibidos desde el creador.
+   * [AMBOS] Reenvía un nuevo Offer sobre la `RTCPeerConnection` ya abierta cuando se añaden
+   * pistas nuevas después de la negociación inicial (por ejemplo, si la cámara tardó en activarse).
    */
-  handleOffer(payload: SessionDescriptionPayload): void {
+  private async renegotiate(): Promise<void> {
+    const roomCode = this.roomService.room()
+    const socket = this.socketService.socket()
+    const pc = this.peerConnection
+    if (!roomCode || !socket || !pc) return
+
+    try {
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      })
+      await pc.setLocalDescription(offer)
+
+      console.info(`[WebRTC] Renegociando: emitiendo nuevo "offer" a la sala ${roomCode}`)
+      socket.emit('offer', { roomCode, sdp: offer })
+    } catch (error) {
+      console.error('[WebRTC] Error durante la renegociación:', error)
+    }
+  }
+
+  /**
+   * [INVITADO / RENEGOCIACIÓN] Procesa un Offer SDP entrante, aplica la descripción remota,
+   * vacía los candidatos ICE que hubieran llegado antes, genera el Answer SDP y lo envía de vuelta.
+   *
+   * Si ya existe una `RTCPeerConnection` abierta (renegociación), la reutiliza en lugar de reiniciarla.
+   *
+   * @param payload Código de sala y descripción SDP recibidos desde el otro peer.
+   */
+  async handleOffer(payload: SessionDescriptionPayload): Promise<void> {
     const socket = this.socketService.socket()
     if (!socket) return
 
-    this.initPeerConnection()
+    // Reutilizamos la conexión si ya existe (renegociación) o creamos una nueva en el primer Offer
+    const pc = this.peerConnection ?? this.initPeerConnection()
+    if (!pc) return
 
-    // TODO (Hito 2): Sustituir el placeholder por el procesamiento real del Offer y creación del Answer:
-    //   await pc.setRemoteDescription(payload.sdp)
-    //   const answer = await pc.createAnswer()
-    //   await pc.setLocalDescription(answer)
-    const placeholderAnswer: RTCSessionDescriptionInit = { type: 'answer', sdp: '' }
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp))
 
-    console.info(
-      `[WebRTC] 4. Procesado "${payload.sdp.type}" → emitiendo evento "answer" (placeholder) a la sala ${payload.roomCode}`,
-    )
-    socket.emit('answer', { roomCode: payload.roomCode, sdp: placeholderAnswer })
+      // Aplicamos cualquier candidato ICE que haya llegado antes que este Offer
+      await this.flushPendingIceCandidates()
+
+      const answer = await pc.createAnswer()
+      // Guardar el Answer localmente dispara la búsqueda de candidatos ICE en el invitado
+      await pc.setLocalDescription(answer)
+
+      console.info(`[WebRTC] 4. Offer aplicado → emitiendo "answer" SDP real a la sala ${payload.roomCode}`)
+      socket.emit('answer', { roomCode: payload.roomCode, sdp: answer })
+    } catch (error) {
+      console.error('[WebRTC] Error al procesar el Offer o crear el Answer:', error)
+    }
   }
 
   /**
-   * [CREADOR] Recibe el Answer SDP devuelto por el invitado para completar la negociación SDP.
+   * [CREADOR] Procesa el Answer SDP devuelto por el otro peer para completar la negociación SDP
+   * y aplica los candidatos ICE pendientes que hayan llegado mientras esperaba la respuesta.
    *
-   * Estado actual (Placeholder):
-   * Solo registra en consola que el `answer` llegó correctamente cerrando el ciclo base.
-   *
-   * @param payload Código de sala y descripción SDP de respuesta del invitado.
+   * @param payload Código de sala y descripción SDP de respuesta.
    */
-  handleAnswer(payload: SessionDescriptionPayload): void {
-    // TODO (Hito 2): Guardar la descripción remota en nuestra RTCPeerConnection:
-    //   await this.peerConnection?.setRemoteDescription(payload.sdp)
-    console.info(
-      `[WebRTC] 6. Procesado "${payload.sdp.type}" de la sala ${payload.roomCode} → flujo base completado (placeholder)`,
-    )
+  async handleAnswer(payload: SessionDescriptionPayload): Promise<void> {
+    const pc = this.peerConnection
+    if (!pc) return
+
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp))
+      await this.flushPendingIceCandidates()
+
+      console.info(`[WebRTC] 6. Answer aplicado de la sala ${payload.roomCode} → negociación SDP completada`)
+    } catch (error) {
+      console.error('[WebRTC] Error al aplicar el Answer:', error)
+    }
   }
 
   /**
@@ -289,17 +349,50 @@ export class WebrtcService {
   }
 
   /**
-   * [AMBOS] Recibe un candidato ICE enviado por el otro peer para añadirlo a la conexión.
+   * [AMBOS] Recibe un candidato ICE enviado por el otro peer y lo añade a la conexión.
    *
-   * Estado actual (Placeholder):
-   * Registra en consola la llegada del candidato; en el Hito 2 se pasará a `addIceCandidate()`.
+   * Si todavía no hemos ejecutado `setRemoteDescription()`, el candidato se guarda en
+   * `pendingIceCandidates` para aplicarlo en cuanto el SDP remoto esté listo.
    *
    * @param payload Código de sala y candidato ICE remoto.
    */
-  handleIceCandidate(payload: IceCandidatePayload): void {
-    // TODO (Hito 2): Añadir el candidato a nuestra RTCPeerConnection:
-    //   await this.peerConnection?.addIceCandidate(payload.candidate)
-    console.info('[WebRTC] Candidato ICE recibido (placeholder):', payload.candidate)
+  async handleIceCandidate(payload: IceCandidatePayload): Promise<void> {
+    const pc = this.peerConnection
+
+    // Si aún no hay conexión o descripción remota, encolamos el candidato para no provocar errores
+    if (!pc?.remoteDescription) {
+      this.pendingIceCandidates.push(payload.candidate)
+      console.info('[WebRTC] Candidato ICE encolado (esperando remoteDescription)')
+      return
+    }
+
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(payload.candidate))
+      console.info('[WebRTC] Candidato ICE remoto añadido')
+    } catch (error) {
+      console.error('[WebRTC] Error al añadir candidato ICE:', error)
+    }
+  }
+
+  /**
+   * Aplica todos los candidatos ICE que quedaron en cola antes de que `remoteDescription`
+   * estuviera disponible, y vacía la cola inmediatamente.
+   */
+  private async flushPendingIceCandidates(): Promise<void> {
+    const pc = this.peerConnection
+    if (!pc || this.pendingIceCandidates.length === 0) return
+
+    const candidates = this.pendingIceCandidates
+    this.pendingIceCandidates = []
+
+    for (const candidate of candidates) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate))
+        console.info('[WebRTC] Candidato ICE encolado aplicado')
+      } catch (error) {
+        console.error('[WebRTC] Error al aplicar candidato ICE encolado:', error)
+      }
+    }
   }
 
   /**
@@ -309,6 +402,8 @@ export class WebrtcService {
    * conexión que ya hemos dado por terminada.
    */
   closeConnection(): void {
+    this.pendingIceCandidates = []
+
     if (!this.peerConnection) return
 
     this.peerConnection.onicecandidate = null
