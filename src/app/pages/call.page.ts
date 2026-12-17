@@ -159,7 +159,8 @@ export class CallPage implements OnInit, OnDestroy {
   protected readonly messages = this.messageService.messages
   protected readonly draft = signal('')
   protected readonly localStream = signal<MediaStream | null>(null)
-  protected readonly remoteStream = signal<MediaStream | null>(null)
+  /** Stream remoto recibido por WebRTC (`pc.ontrack`) y expuesto reactivamente por WebrtcService. */
+  protected readonly remoteStream = this.webrtcService.remoteStream
   protected readonly mediaError = signal<string | null>(null)
 
   constructor() {
@@ -245,13 +246,19 @@ export class CallPage implements OnInit, OnDestroy {
       }
 
       this.localStream.set(stream)
+      // Entregamos cámara y micrófono a WebrtcService para adjuntar las pistas (`addTrack`)
+      // a la RTCPeerConnection y renegociar automáticamente si la conexión ya estaba establecida.
+      this.webrtcService.setLocalStream(stream)
     } catch (err) {
       console.error('[CallPage] initializeMedia → error al obtener media:', err)
       this.mediaError.set('No se pudo acceder a la cámara o al micrófono.')
     }
   }
 
+  /** Detiene las pistas locales de cámara/micrófono y limpia su referencia en WebrtcService. */
   private cleanupLocalMedia(): void {
+    this.webrtcService.setLocalStream(null)
+
     const stream = this.localStream()
     if (!stream) return
 
