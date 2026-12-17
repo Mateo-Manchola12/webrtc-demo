@@ -2,16 +2,11 @@ import type { Routes } from '@angular/router'
 
 export const routes: Routes = [
   {
-    path: 'create-room',
-    loadComponent: () => import('./pages/create-room.page').then((m) => m.CreateRoomPage),
-  },
-  {
-    path: 'call',
+    path: ':roomCode',
     loadComponent: () => import('./pages/call.page').then((m) => m.CallPage),
   },
   {
     path: '',
-    pathMatch: 'full',
-    redirectTo: 'create-room',
+    loadComponent: () => import('./pages/main.page').then((m) => m.MainPage),
   },
 ]
