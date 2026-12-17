@@ -5,6 +5,7 @@ import { Router } from '@angular/router'
 import { MessageService } from '../services/message.service'
 import { RoomService } from '../services/room.service'
 import { SocketService } from '../services/socket.service'
+import { WebrtcService } from '../services/webrtc.service'
 
 @Component({
   selector: 'app-call',
@@ -143,6 +144,7 @@ export class CallPage implements OnInit, OnDestroy {
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID))
   private readonly roomService = inject(RoomService)
   private readonly socketService = inject(SocketService)
+  private readonly webrtcService = inject(WebrtcService)
   private readonly router = inject(Router)
   private readonly messageService = inject(MessageService)
   private readonly messagesContainer = viewChild<ElementRef<HTMLDivElement>>('messagesContainer')
@@ -213,6 +215,8 @@ export class CallPage implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroyed = true
     this.cleanupLocalMedia()
+    // Cerramos la RTCPeerConnection activa al abandonar la pantalla de llamada
+    this.webrtcService.closeConnection()
     this.messageService.clearMessages()
     this.roomService.leaveRoom()
   }
