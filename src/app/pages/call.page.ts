@@ -1,23 +1,44 @@
-import { DatePipe } from '@angular/common'
-import type { OnInit } from '@angular/core'
-import { Component, effect, type ElementRef, inject, input, signal, viewChild } from '@angular/core'
+import { DatePipe, isPlatformBrowser } from '@angular/common'
+import type { OnDestroy, OnInit } from '@angular/core'
+import { Component, effect, type ElementRef, inject, input, PLATFORM_ID, signal, viewChild } from '@angular/core'
 import { Router } from '@angular/router'
 import { MessageService } from '../services/message.service'
 import { RoomService } from '../services/room.service'
+import { SocketService } from '../services/socket.service'
 
 @Component({
   selector: 'app-call',
   imports: [DatePipe],
   template: `
     <div class="grid h-screen grid-cols-[auto_1fr] grid-rows-2 gap-4 bg-gray-50 p-4">
-      <!-- Camera 1 - Remote-->
-      <div class="row-start-1 aspect-4/3 rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <video autoplay playsinline class="h-full w-full rounded-2xl object-cover" #remoteVideo></video>
+      <!-- Camera 1 - Remote -->
+      <div
+        class="relative row-start-1 aspect-4/3 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
+      >
+        <video autoplay playsinline class="h-full w-full object-cover" #remoteVideo></video>
+        @if (!remoteStream()) {
+          <div class="absolute inset-0 flex items-center justify-center bg-gray-100 p-4 text-center">
+            <p class="text-sm text-gray-600">Esperando vídeo remoto...</p>
+          </div>
+        }
+        <span class="absolute bottom-3 left-3 rounded-lg bg-gray-900/75 px-2.5 py-1 text-xs font-medium text-white">
+          Invitado
+        </span>
       </div>
 
       <!-- Camera 2 - Local -->
-      <div class="row-start-2 aspect-4/3 rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <video autoplay muted playsinline class="h-full w-full rounded-2xl object-cover" #localVideo></video>
+      <div
+        class="relative row-start-2 aspect-4/3 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
+      >
+        <video autoplay muted playsinline class="h-full w-full object-cover" #localVideo></video>
+        @if (!localStream()) {
+          <div class="absolute inset-0 flex items-center justify-center bg-gray-100 p-4 text-center">
+            <p class="text-sm text-gray-600">{{ mediaError() ?? 'Activando cámara...' }}</p>
+          </div>
+        }
+        <span class="absolute bottom-3 left-3 rounded-lg bg-gray-900/75 px-2.5 py-1 text-xs font-medium text-white">
+          Tú
+        </span>
       </div>
 
       <!-- Chat -->
@@ -38,26 +59,34 @@ import { RoomService } from '../services/room.service'
           class="flex-1 space-y-3 overflow-y-auto p-6"
         >
           @for (message of messages(); track message.id) {
-            <div
-              class="flex flex-col gap-1"
-              [class.items-end]="message.sender === 'local'"
-              [class.items-start]="message.sender === 'remote'"
-            >
-              <div
-                class="max-w-[80%] rounded-2xl px-4 py-2.5 text-sm wrap-break-word"
-                [class.rounded-br-sm]="message.sender === 'local'"
-                [class.bg-blue-600]="message.sender === 'local'"
-                [class.text-white]="message.sender === 'local'"
-                [class.rounded-bl-sm]="message.sender === 'remote'"
-                [class.bg-gray-100]="message.sender === 'remote'"
-                [class.text-gray-800]="message.sender === 'remote'"
-              >
-                {{ message.text }}
+            @if (message.sender === 'system') {
+              <div class="flex justify-center">
+                <span class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600">
+                  {{ message.text }}
+                </span>
               </div>
-              <span class="px-1 text-xs text-gray-500">
-                {{ message.sender === 'local' ? 'Tú' : 'Invitado' }} · {{ message.time | date: 'shortTime' }}
-              </span>
-            </div>
+            } @else {
+              <div
+                class="flex flex-col gap-1"
+                [class.items-end]="message.sender === 'local'"
+                [class.items-start]="message.sender === 'remote'"
+              >
+                <div
+                  class="max-w-[80%] rounded-2xl px-4 py-2.5 text-sm wrap-break-word"
+                  [class.rounded-br-sm]="message.sender === 'local'"
+                  [class.bg-blue-600]="message.sender === 'local'"
+                  [class.text-white]="message.sender === 'local'"
+                  [class.rounded-bl-sm]="message.sender === 'remote'"
+                  [class.bg-gray-100]="message.sender === 'remote'"
+                  [class.text-gray-800]="message.sender === 'remote'"
+                >
+                  {{ message.text }}
+                </div>
+                <span class="px-1 text-xs text-gray-500">
+                  {{ message.sender === 'local' ? 'Tú' : 'Invitado' }} · {{ message.time | date: 'shortTime' }}
+                </span>
+              </div>
+            }
           } @empty {
             <div class="flex h-full items-center justify-center">
               <p class="text-center text-sm text-gray-500">Todavía no hay mensajes. ¡Escribe el primero!</p>
@@ -110,19 +139,26 @@ import { RoomService } from '../services/room.service'
     </div>
   `,
 })
-export class CallPage implements OnInit {
+export class CallPage implements OnInit, OnDestroy {
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID))
   private readonly roomService = inject(RoomService)
+  private readonly socketService = inject(SocketService)
   private readonly router = inject(Router)
   private readonly messageService = inject(MessageService)
   private readonly messagesContainer = viewChild<ElementRef<HTMLDivElement>>('messagesContainer')
+  private readonly localVideo = viewChild<ElementRef<HTMLVideoElement>>('localVideo')
+  private readonly remoteVideo = viewChild<ElementRef<HTMLVideoElement>>('remoteVideo')
+
+  private destroyed = false
+  private roomVerified = false
 
   readonly roomCode = input.required<string>()
   protected readonly copied = signal(false)
   protected readonly messages = this.messageService.messages
   protected readonly draft = signal('')
-
-  private readonly localVideo = viewChild<ElementRef<HTMLVideoElement>>('localVideo')
-  private localStream: MediaStream | null = null
+  protected readonly localStream = signal<MediaStream | null>(null)
+  protected readonly remoteStream = signal<MediaStream | null>(null)
+  protected readonly mediaError = signal<string | null>(null)
 
   constructor() {
     effect(() => {
@@ -136,44 +172,93 @@ export class CallPage implements OnInit {
 
     effect(() => {
       const video = this.localVideo()?.nativeElement
-      if (video) {
-        video.srcObject = this.localStream
+      const stream = this.localStream()
+      if (!video) return
+
+      video.srcObject = stream
+      video.muted = true
+      if (stream) {
+        void video.play().catch(() => undefined)
       }
+    })
+
+    effect(() => {
+      const video = this.remoteVideo()?.nativeElement
+      const stream = this.remoteStream()
+      if (!video) return
+
+      video.srcObject = stream
+      if (stream) {
+        void video.play().catch(() => undefined)
+      }
+    })
+
+    effect(() => {
+      if (!this.isBrowser || this.roomVerified || !this.socketService.connected()) return
+
+      const code = this.roomCode().toUpperCase()
+      this.roomVerified = true
+
+      if (this.roomService.room() === code) return
+
+      void this.ensureJoinedRoom(code)
     })
   }
 
-  ngOnInit() {
+  ngOnInit(): void {
+    if (!this.isBrowser) return
     void this.initializeMedia()
   }
 
-  private async initializeMedia() {
+  ngOnDestroy(): void {
+    this.destroyed = true
+    this.cleanupLocalMedia()
+    this.messageService.clearMessages()
+    this.roomService.leaveRoom()
+  }
+
+  private async ensureJoinedRoom(code: string): Promise<void> {
+    const res = await this.roomService.joinRoom(code)
+    if (!res.ok && !this.destroyed) {
+      void this.router.navigate(['/'])
+    }
+  }
+
+  private async initializeMedia(): Promise<void> {
+    this.mediaError.set(null)
+
     try {
       this.cleanupLocalMedia()
 
-      this.localStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: true,
         audio: true,
       })
 
-      const localVideoEl = this.localVideo()?.nativeElement
-      if (localVideoEl) {
-        localVideoEl.srcObject = this.localStream
-        localVideoEl.muted = true
-        void localVideoEl.play()
+      if (this.destroyed) {
+        this.stopStream(stream)
+        return
       }
+
+      this.localStream.set(stream)
     } catch (err) {
       console.error('[CallPage] initializeMedia → error al obtener media:', err)
+      this.mediaError.set('No se pudo acceder a la cámara o al micrófono.')
     }
   }
 
-  private cleanupLocalMedia() {
-    if (!this.localStream) return
+  private cleanupLocalMedia(): void {
+    const stream = this.localStream()
+    if (!stream) return
 
-    this.localStream.getTracks().forEach((track) => {
+    this.stopStream(stream)
+    this.localStream.set(null)
+  }
+
+  private stopStream(stream: MediaStream): void {
+    stream.getTracks().forEach((track) => {
       track.stop()
     })
-
-    this.localStream = null
   }
 
   protected sendMessage(event: Event): void {
@@ -187,11 +272,15 @@ export class CallPage implements OnInit {
   }
 
   protected async copyCode(): Promise<void> {
-    await navigator.clipboard.writeText(this.roomCode().toUpperCase())
-    this.copied.set(true)
-    setTimeout(() => {
-      this.copied.set(false)
-    }, 1500)
+    try {
+      await navigator.clipboard.writeText(this.roomCode().toUpperCase())
+      this.copied.set(true)
+      setTimeout(() => {
+        this.copied.set(false)
+      }, 1500)
+    } catch {
+      console.warn('[CallPage] No se pudo copiar el código al portapapeles')
+    }
   }
 
   protected leaveRoom(): void {

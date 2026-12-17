@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core'
 import { Router } from '@angular/router'
 import { RoomService } from '../services/room.service'
+import { SocketService } from '../services/socket.service'
 
 @Component({
   selector: 'app-main',
@@ -63,6 +64,10 @@ import { RoomService } from '../services/room.service'
 
         @if (error()) {
           <p class="rounded-lg bg-red-50 px-3 py-2 text-center text-sm text-red-600">{{ error() }}</p>
+        } @else if (!connected()) {
+          <p class="rounded-lg bg-amber-50 px-3 py-2 text-center text-xs text-amber-800">
+            Conectando con el servidor de señalización...
+          </p>
         }
       </div>
     </div>
@@ -70,8 +75,10 @@ import { RoomService } from '../services/room.service'
 })
 export class MainPage {
   private readonly roomService = inject(RoomService)
+  private readonly socketService = inject(SocketService)
   private readonly router = inject(Router)
 
+  protected readonly connected = this.socketService.connected
   protected readonly joinMode = signal(false)
   protected readonly loading = signal(false)
   protected readonly error = signal<string | null>(null)
