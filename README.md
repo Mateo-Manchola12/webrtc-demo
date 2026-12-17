@@ -1,4 +1,4 @@
-# WebRTC Demo — Proyecto Base (Hito 0)
+# WebRTC Demo
 
 Aplicación de videollamada 1 a 1 con chat en tiempo real construida con **Angular 22**, **Tailwind CSS** y **Socket.IO**, diseñada para practicar **WebRTC** paso a paso sin tener que preocuparte por estilos, gestión de salas ni servidor de señalización.
 
@@ -69,7 +69,7 @@ Abre `http://localhost:4200`.
 
 ---
 
-## Qué incluye el Hito 0
+## Qué incluye el Hito 0 (`0-base-project`)
 
 Todo el entorno alrededor de WebRTC ya está implementado y funcionando:
 
@@ -89,7 +89,43 @@ Todo el entorno alrededor de WebRTC ya está implementado y funcionando:
   - `SocketService`: instancia única del cliente Socket.IO en navegador y señal `connected`.
   - `RoomService`: `createRoom()`, `joinRoom(code)`, `leaveRoom()` y señal `room`.
   - `MessageService`: estado reactivo de mensajes (`messages`), `sendMessage()`, `addRemoteMessage()`, `clearMessages()` y avisos de `peer-joined` / `peer-left`.
-  - `WebrtcService`: servicio vacío donde implementarás WebRTC en los siguientes hitos.
+  - `WebrtcService`: servicio vacío como punto de partida para implementar WebRTC.
+
+## Qué incluye el Hito 1 (`1-rtc-config`)
+
+Prepara toda la base de WebRTC y comprueba el recorrido completo de señalización entre dos navegadores antes de enviar audio o vídeo real:
+
+- **Configuración ICE (STUN y TURN)** (`src/app/config/webrtc.config.ts`):
+  - Servidores STUN públicos de Google en `STUN_SERVERS`.
+  - Array `TURN_SERVERS` vacío (sin credenciales en Git) listo para pegar credenciales temporales generadas en [rstream.io/tools/turn-server](https://rstream.io/tools/turn-server) en tu copia local.
+  - Objeto `RTC_CONFIG` listo para pasar a `new RTCPeerConnection(RTC_CONFIG)`.
+- **Ciclo de vida de `RTCPeerConnection`** (`src/app/services/webrtc.service.ts`):
+  - `initPeerConnection()` crea la conexión con `RTC_CONFIG` y engancha `onicecandidate`, `onconnectionstatechange` y `oniceconnectionstatechange`.
+  - Señales reactivas `connectionState` e `iceConnectionState`.
+  - `closeConnection()` desengancha callbacks, cierra la conexión y limpia recursos.
+- **Flujo de señalización con métodos placeholder** (`src/app/services/webrtc.service.ts`):
+  - Listeners de Socket.IO para `peer-joined`, `offer`, `answer`, `ice-candidate` y `peer-left`.
+  - Métodos comentados (`createOffer`, `handleOffer`, `handleAnswer`, `sendIceCandidate`, `handleIceCandidate`) que encadenan eventos de prueba visibles paso a paso en la consola.
+- **Inicialización temprana y limpieza**:
+  - `provideAppInitializer` en `src/app/app.config.ts` para registrar los listeners antes de cargar la ruta lazy `CallPage` (evitando que el invitado pierda el `offer`).
+  - Cierre de la conexión WebRTC en `CallPage.ngOnDestroy()`.
+
+## Qué incluye el Hito 2 (`2-call-connection`)
+
+Sustituye los placeholders por la negociación WebRTC real y conecta cámara y micrófono para lograr la videollamada 1 a 1:
+
+- **Pistas locales y stream remoto** (`src/app/services/webrtc.service.ts`):
+  - `setLocalStream(stream)` y `attachLocalTracks(pc)` adjuntan los tracks de cámara y micrófono mediante `pc.addTrack(track, stream)` sin duplicados.
+  - `pc.ontrack` recoge los tracks entrantes y los expone en la señal `remoteStream`.
+- **Negociación SDP real + ICE** (`src/app/services/webrtc.service.ts`):
+  - `createOffer()` genera el Offer SDP real (`offerToReceiveAudio` / `offerToReceiveVideo`) y llama a `setLocalDescription()`.
+  - `handleOffer()` aplica `setRemoteDescription()`, genera el Answer SDP real y lo envía de vuelta.
+  - `handleAnswer()` completa la negociación SDP en el creador.
+  - Cola `pendingIceCandidates` + `flushPendingIceCandidates()` para aplicar de forma segura cualquier candidato ICE que llegue antes de `setRemoteDescription()`.
+  - Renegociación automática (`renegotiate()`) si la cámara local se activa después del primer intercambio Offer/Answer.
+- **Integración con la UI** (`src/app/pages/call.page.ts`):
+  - Envía el stream local a `WebrtcService.setLocalStream()` al obtener permisos y lo limpia al salir.
+  - Conecta `remoteStream` directamente a `WebrtcService.remoteStream` para mostrar el vídeo del otro participante en `<video #remoteVideo>`.
 
 ---
 
@@ -102,7 +138,10 @@ src/
 ├── shared/
 │   └── signaling.types.ts           # Contratos TypeScript de eventos Socket.IO
 └── app/
+    ├── app.config.ts                # Router, hidratación e inicialización de WebrtcService
     ├── app.routes.ts                # Rutas: '' (MainPage) y ':roomCode' (CallPage)
+    ├── config/
+    │   └── webrtc.config.ts         # Servidores STUN públicos y plantilla TURN (rstream.io)
     ├── pages/
     │   ├── main.page.ts             # Crear / unirse a una sala
     │   └── call.page.ts             # Vídeo local/remoto, controles de sala y chat
@@ -110,7 +149,7 @@ src/
         ├── socket.service.ts        # Cliente Socket.IO tipado
         ├── room.service.ts          # Gestión de salas
         ├── message.service.ts       # Estado del chat y avisos de sala
-        └── webrtc.service.ts        # <-- Tu punto de partida para WebRTC
+        └── webrtc.service.ts        # Conexión WebRTC, señalización y media P2P
 ```
 
 ---
