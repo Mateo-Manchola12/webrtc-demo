@@ -49,7 +49,9 @@ import { WebrtcService } from '../services/webrtc.service'
       >
         <header class="border-b border-gray-200 px-6 py-6">
           <h2 class="text-lg font-semibold text-gray-800">Chat</h2>
-          <p class="text-sm text-gray-600">Mensajes de la sala</p>
+          <p class="text-sm text-gray-600">
+            {{ chatReady() ? 'Chat P2P conectado' : 'Esperando conexión P2P...' }}
+          </p>
         </header>
 
         <div
@@ -90,7 +92,13 @@ import { WebrtcService } from '../services/webrtc.service'
             }
           } @empty {
             <div class="flex h-full items-center justify-center">
-              <p class="text-center text-sm text-gray-500">Todavía no hay mensajes. ¡Escribe el primero!</p>
+              <p class="text-center text-sm text-gray-500">
+                {{
+                  chatReady()
+                    ? 'Todavía no hay mensajes. ¡Escribe el primero!'
+                    : 'Cuando la otra persona se conecte podrás enviar mensajes P2P.'
+                }}
+              </p>
             </div>
           }
         </div>
@@ -102,14 +110,15 @@ import { WebrtcService } from '../services/webrtc.service'
             id="chat-message"
             type="text"
             autocomplete="off"
-            placeholder="Escribe un mensaje..."
+            [disabled]="!chatReady()"
+            [placeholder]="chatReady() ? 'Escribe un mensaje...' : 'Esperando a la otra persona...'"
             [value]="draft()"
             (input)="draft.set(messageInput.value)"
-            class="flex-1 rounded-lg border border-gray-300 px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+            class="flex-1 rounded-lg border border-gray-300 px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:bg-gray-50 disabled:text-gray-500"
           />
           <button
             type="submit"
-            [disabled]="!draft().trim()"
+            [disabled]="!chatReady() || !draft().trim()"
             class="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:scale-105 hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:scale-95 disabled:opacity-50 disabled:hover:scale-100"
           >
             Enviar
@@ -157,6 +166,8 @@ export class CallPage implements OnInit, OnDestroy {
   readonly roomCode = input.required<string>()
   protected readonly copied = signal(false)
   protected readonly messages = this.messageService.messages
+  /** Indica si el `RTCDataChannel` P2P del chat está abierto y listo para enviar mensajes. */
+  protected readonly chatReady = this.messageService.canSend
   protected readonly draft = signal('')
   protected readonly localStream = signal<MediaStream | null>(null)
   /** Stream remoto recibido por WebRTC (`pc.ontrack`) y expuesto reactivamente por WebrtcService. */
@@ -272,14 +283,16 @@ export class CallPage implements OnInit, OnDestroy {
     })
   }
 
+  /** Envía el texto del chat mediante el `RTCDataChannel` P2P si el canal está abierto. */
   protected sendMessage(event: Event): void {
     event.preventDefault()
 
     const text = this.draft().trim()
     if (!text) return
 
-    this.messageService.sendMessage(text)
-    this.draft.set('')
+    if (this.messageService.sendMessage(text)) {
+      this.draft.set('')
+    }
   }
 
   protected async copyCode(): Promise<void> {
