@@ -29,6 +29,16 @@ export class WebrtcService {
   /** Instancia activa de la conexión P2P con el otro participante, o `null` si no hay ninguna. */
   private peerConnection: RTCPeerConnection | null = null
 
+  /** Stream de cámara y micrófono del usuario local que enviaremos al otro peer. */
+  private localStream: MediaStream | null = null
+
+  /**
+   * Stream remoto (vídeo y audio) recibido desde el otro participante a través de `pc.ontrack`.
+   * La interfaz (`CallPage`) se suscribirá a esta señal para pintarlo en `<video #remoteVideo>`.
+   */
+  private readonly _remoteStream = signal<MediaStream | null>(null)
+  readonly remoteStream = this._remoteStream.asReadonly()
+
   /**
    * Estado general de la conexión WebRTC:
    * `new` -> `connecting` -> `connected` (o `disconnected` / `failed` / `closed`).
@@ -96,7 +106,62 @@ export class WebrtcService {
       console.info('[WebRTC] Estado ICE:', pc.iceConnectionState)
     }
 
+    // Se dispara cuando empiezan a llegar pistas de audio o vídeo desde el otro participante
+    pc.ontrack = (event) => {
+      console.info(`[WebRTC] Track remoto recibido (${event.track.kind})`)
+
+      const stream = event.streams.at(0)
+      if (stream) {
+        this._remoteStream.set(stream)
+        return
+      }
+
+      // Respaldo: si el peer remoto envió pistas sin un MediaStream contenedor, agrupamos los tracks
+      const currentTracks = this._remoteStream()?.getTracks() ?? []
+      this._remoteStream.set(new MediaStream([...currentTracks, event.track]))
+    }
+
+    // Si ya tenemos el stream local (cámara/micro), adjuntamos sus pistas a la nueva conexión
+    this.attachLocalTracks(pc)
+
     return pc
+  }
+
+  /**
+   * Registra (o limpia) el `MediaStream` local de cámara y micrófono que se enviará por WebRTC.
+   *
+   * Si la `RTCPeerConnection` ya estaba creada cuando llega el stream (por ejemplo, si el
+   * usuario tardó unos segundos en aceptar el permiso de cámara), adjunta sus tracks al momento.
+   *
+   * @param stream Stream obtenido con `getUserMedia()`, o `null` al liberar la cámara.
+   */
+  setLocalStream(stream: MediaStream | null): void {
+    this.localStream = stream
+
+    if (stream && this.peerConnection) {
+      this.attachLocalTracks(this.peerConnection)
+    }
+  }
+
+  /**
+   * Añade a la `RTCPeerConnection` todas las pistas (`video` y `audio`) del `localStream`
+   * usando `pc.addTrack(track, stream)` para que viajen hacia el otro participante.
+   *
+   * Comprueba los senders existentes para no añadir la misma pista dos veces.
+   *
+   * @param pc Conexión WebRTC destino donde registrar las pistas locales.
+   */
+  private attachLocalTracks(pc: RTCPeerConnection): void {
+    if (!this.localStream) return
+
+    const existingTracks = new Set(pc.getSenders().map((sender) => sender.track))
+
+    for (const track of this.localStream.getTracks()) {
+      if (existingTracks.has(track)) continue
+
+      pc.addTrack(track, this.localStream)
+      console.info(`[WebRTC] Track local añadido a RTCPeerConnection (${track.kind})`)
+    }
   }
 
   /**
@@ -249,9 +314,11 @@ export class WebrtcService {
     this.peerConnection.onicecandidate = null
     this.peerConnection.onconnectionstatechange = null
     this.peerConnection.oniceconnectionstatechange = null
+    this.peerConnection.ontrack = null
     this.peerConnection.close()
     this.peerConnection = null
 
+    this._remoteStream.set(null)
     this._connectionState.set('closed')
     this._iceConnectionState.set('closed')
 
