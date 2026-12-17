@@ -5,6 +5,9 @@ import { RTC_CONFIG } from '../config/webrtc.config'
 import { RoomService } from './room.service'
 import { SocketService } from './socket.service'
 
+/** Nombre identificador del canal de datos WebRTC (`RTCDataChannel`) usado para el chat P2P. */
+const CHAT_CHANNEL_LABEL = 'chat'
+
 /**
  * Servicio encargado de gestionar la conexión WebRTC (`RTCPeerConnection`)
  * y coordinar el intercambio de señalización a través de Socket.IO.
@@ -29,6 +32,12 @@ export class WebrtcService {
 
   /** Instancia activa de la conexión P2P con el otro participante, o `null` si no hay ninguna. */
   private peerConnection: RTCPeerConnection | null = null
+
+  /** Canal de datos WebRTC (`RTCDataChannel`) por el que viajan los mensajes de chat P2P. */
+  private chatChannel: RTCDataChannel | null = null
+
+  /** Suscriptores que escuchan cada mensaje de texto recibido por el `RTCDataChannel`. */
+  private readonly chatMessageListeners = new Set<(text: string) => void>()
 
   /** Stream de cámara y micrófono del usuario local que enviaremos al otro peer. */
   private localStream: MediaStream | null = null
@@ -60,6 +69,10 @@ export class WebrtcService {
    */
   private readonly _iceConnectionState = signal<RTCIceConnectionState>('new')
   readonly iceConnectionState = this._iceConnectionState.asReadonly()
+
+  /** Indica si el `RTCDataChannel` del chat está abierto y listo para enviar mensajes P2P. */
+  private readonly _dataChannelOpen = signal(false)
+  readonly dataChannelOpen = this._dataChannelOpen.asReadonly()
 
   constructor() {
     this.registerSignalingEvents()
@@ -129,10 +142,82 @@ export class WebrtcService {
       this._remoteStream.set(new MediaStream([...currentTracks, event.track]))
     }
 
+    // [INVITADO] Se dispara cuando el creador abrió un RTCDataChannel y llega al invitado
+    pc.ondatachannel = (event) => {
+      console.info(`[WebRTC] DataChannel remoto recibido ("${event.channel.label}")`)
+      this.setupDataChannel(event.channel)
+    }
+
     // Si ya tenemos el stream local (cámara/micro), adjuntamos sus pistas a la nueva conexión
     this.attachLocalTracks(pc)
 
     return pc
+  }
+
+  /**
+   * Configura un `RTCDataChannel` (tanto el creado por el creador como el recibido por el invitado)
+   * conectando sus eventos de apertura, cierre, error y recepción de mensajes P2P.
+   *
+   * @param channel Canal de datos WebRTC que transportará los mensajes del chat.
+   */
+  private setupDataChannel(channel: RTCDataChannel): void {
+    this.chatChannel = channel
+    this._dataChannelOpen.set(channel.readyState === 'open')
+
+    channel.onopen = () => {
+      this._dataChannelOpen.set(true)
+      console.info(`[WebRTC] DataChannel "${channel.label}" abierto → chat P2P listo`)
+    }
+
+    channel.onclose = () => {
+      this._dataChannelOpen.set(false)
+      console.info(`[WebRTC] DataChannel "${channel.label}" cerrado`)
+    }
+
+    channel.onerror = (event) => {
+      console.error(`[WebRTC] Error en DataChannel "${channel.label}":`, event)
+    }
+
+    channel.onmessage = (event: MessageEvent<unknown>) => {
+      if (typeof event.data !== 'string') return
+
+      const text = event.data
+      console.info('[WebRTC] Mensaje P2P recibido por DataChannel:', text)
+      for (const listener of this.chatMessageListeners) {
+        listener(text)
+      }
+    }
+  }
+
+  /**
+   * Envía un mensaje de texto directamente al otro participante mediante el `RTCDataChannel`,
+   * sin pasar por el servidor de señalización Socket.IO.
+   *
+   * @param text Texto del mensaje a enviar.
+   * @returns `true` si el canal estaba abierto y se envió correctamente; `false` en caso contrario.
+   */
+  sendChatMessage(text: string): boolean {
+    if (this.chatChannel?.readyState !== 'open') {
+      console.warn('[WebRTC] No se puede enviar el mensaje: DataChannel aún no está abierto')
+      return false
+    }
+
+    this.chatChannel.send(text)
+    return true
+  }
+
+  /**
+   * Suscribe un callback que se ejecutará cada vez que llegue un mensaje de texto P2P
+   * por el `RTCDataChannel`.
+   *
+   * @param listener Función que recibe el texto enviado por el otro participante.
+   * @returns Función de limpieza para desuscribir el callback si se deja de necesitar.
+   */
+  onChatMessage(listener: (text: string) => void): () => void {
+    this.chatMessageListeners.add(listener)
+    return () => {
+      this.chatMessageListeners.delete(listener)
+    }
   }
 
   /**
@@ -239,6 +324,11 @@ export class WebrtcService {
     if (!pc) return
 
     try {
+      // [CREADOR] Creamos el DataChannel ANTES de `createOffer()` para que el SDP incluya
+      // la sección de datos (`m=application` / SCTP) desde el primer intercambio.
+      const channel = pc.createDataChannel(CHAT_CHANNEL_LABEL)
+      this.setupDataChannel(channel)
+
       const offer = await pc.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: true,
@@ -404,12 +494,23 @@ export class WebrtcService {
   closeConnection(): void {
     this.pendingIceCandidates = []
 
+    if (this.chatChannel) {
+      this.chatChannel.onopen = null
+      this.chatChannel.onclose = null
+      this.chatChannel.onerror = null
+      this.chatChannel.onmessage = null
+      this.chatChannel.close()
+      this.chatChannel = null
+    }
+    this._dataChannelOpen.set(false)
+
     if (!this.peerConnection) return
 
     this.peerConnection.onicecandidate = null
     this.peerConnection.onconnectionstatechange = null
     this.peerConnection.oniceconnectionstatechange = null
     this.peerConnection.ontrack = null
+    this.peerConnection.ondatachannel = null
     this.peerConnection.close()
     this.peerConnection = null
 
