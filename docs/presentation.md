@@ -487,27 +487,38 @@ setInterval(async () =&gt; {
 
 Demo paso a paso por ramas
 
-<div class="grid-4" style="text-align: left; margin-top: 28px;">
-  <div class="card card-amber">
-    <span class="branch-tag">0-base-project</span>
-    <p>UI, salas, Socket.IO y cámara local listos. <code>WebrtcService</code> vacío para centrarse solo en WebRTC.</p>
+<div class="code-layout">
+  <div class="grid-4">
+    <div class="card card-amber">
+      <span class="branch-tag">0-base-project</span>
+      <p>UI, salas, Socket.IO y cámara local listos. <code>WebrtcService</code> vacío para centrarse solo en WebRTC.</p>
+    </div>
+    <div class="card card-blue">
+      <span class="branch-tag">1-rtc-config</span>
+      <p>Servidores STUN/TURN, <code>RTCPeerConnection</code> y flujo placeholder de eventos en consola.</p>
+    </div>
+    <div class="card card-green">
+      <span class="branch-tag">2-call-connection</span>
+      <p>Offer/Answer/ICE reales + <code>addTrack</code> y <code>ontrack</code> → <strong>videollamada 1 a 1</strong>.</p>
+    </div>
+    <div class="card card-purple">
+      <span class="branch-tag">3-datachannel-chat</span>
+      <p><code>RTCDataChannel</code> conectado al chat → <strong>mensajería P2P directa</strong>.</p>
+    </div>
   </div>
-  <div class="card card-blue">
-    <span class="branch-tag">1-rtc-config</span>
-    <p>Servidores STUN/TURN, <code>RTCPeerConnection</code> y flujo placeholder de eventos en consola.</p>
-  </div>
-  <div class="card card-green">
-    <span class="branch-tag">2-call-connection</span>
-    <p>Offer/Answer/ICE reales + <code>addTrack</code> y <code>ontrack</code> → <strong>videollamada 1 a 1</strong>.</p>
-  </div>
-  <div class="card card-purple">
-    <span class="branch-tag">3-datachannel-chat</span>
-    <p><code>RTCDataChannel</code> conectado al chat → <strong>mensajería P2P directa</strong>.</p>
+  <div class="card card-blue qr-card">
+    <span class="badge badge-blue">Repo en directo</span>
+    <div class="qr-box">
+      <svg xmlns="http://www.w3.org/2000/svg" width="185" height="185" viewBox="0 0 41 41" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h41v41H0z"/><path stroke="#000000" d="M4 4.5h7m3 0h2m4 0h1m2 0h3m1 0h1m2 0h7M4 5.5h1m5 0h1m8 0h2m1 0h1m1 0h3m3 0h1m5 0h1M4 6.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m6 0h2m3 0h1m1 0h3m1 0h1M4 7.5h1m1 0h3m1 0h1m1 0h1m3 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h1m1 0h3m1 0h1M4 8.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h4m3 0h2m1 0h1m2 0h1m1 0h3m1 0h1M4 9.5h1m5 0h1m1 0h2m2 0h1m6 0h1m4 0h1m1 0h1m5 0h1M4 10.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M12 11.5h2m1 0h2m3 0h1m1 0h4M4 12.5h1m1 0h5m2 0h6m2 0h1m1 0h1m6 0h5M8 13.5h1m3 0h2m1 0h3m2 0h5m2 0h1m2 0h2m1 0h4M5 14.5h1m3 0h5m3 0h3m1 0h1m2 0h3m1 0h1m3 0h1m1 0h1M5 15.5h2m1 0h1m2 0h1m1 0h1m1 0h3m2 0h3m1 0h3m1 0h1m1 0h1m1 0h4M5 16.5h1m1 0h2m1 0h2m1 0h3m2 0h1m1 0h1m2 0h2m1 0h4m1 0h3M5 17.5h3m1 0h1m2 0h1m2 0h3m1 0h1m2 0h1m4 0h1m1 0h2m3 0h3M5 18.5h2m3 0h2m1 0h1m3 0h4m3 0h1m1 0h1m2 0h2m2 0h3M4 19.5h1m4 0h1m2 0h2m1 0h1m2 0h2m5 0h1m3 0h2m3 0h1M4 20.5h1m1 0h1m1 0h5m1 0h1m3 0h2m1 0h1m4 0h4m1 0h3m2 0h1M4 21.5h1m1 0h1m2 0h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m2 0h1m2 0h2m1 0h2m1 0h1M5 22.5h1m1 0h4m4 0h2m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m2 0h2m1 0h2M4 23.5h1m1 0h3m2 0h1m1 0h3m3 0h1m3 0h4m3 0h5M5 24.5h1m1 0h9m1 0h1m1 0h1m2 0h2m1 0h1m2 0h2m1 0h3m1 0h2M4 25.5h1m1 0h1m1 0h1m2 0h1m1 0h4m2 0h3m2 0h2m1 0h4m3 0h1m1 0h1M4 26.5h1m4 0h5m1 0h1m2 0h1m2 0h1m1 0h1m5 0h1m2 0h1m2 0h1M4 27.5h1m1 0h3m11 0h1m2 0h8m3 0h3M4 28.5h1m5 0h4m3 0h2m2 0h3m2 0h1m1 0h5m2 0h2M12 29.5h1m5 0h1m1 0h4m3 0h2m3 0h1m1 0h1m1 0h1M4 30.5h7m2 0h1m3 0h1m1 0h3m2 0h1m1 0h3m1 0h1m1 0h1m1 0h2M4 31.5h1m5 0h1m1 0h2m1 0h3m1 0h4m1 0h1m2 0h2m3 0h5M4 32.5h1m1 0h3m1 0h1m1 0h1m3 0h3m1 0h1m2 0h4m1 0h6m1 0h2M4 33.5h1m1 0h3m1 0h1m1 0h1m4 0h1m1 0h1m1 0h2m4 0h3m2 0h2m2 0h1M4 34.5h1m1 0h3m1 0h1m1 0h1m2 0h2m2 0h2m3 0h1m1 0h1m3 0h2m1 0h1M4 35.5h1m5 0h1m3 0h6m5 0h2m2 0h1m2 0h3M4 36.5h7m1 0h2m1 0h1m2 0h2m6 0h3m2 0h1m1 0h1m1 0h1"/></svg>
+    </div>
+    <p>Escanea para bajar el repo e ir ojeándolo</p>
+    <a href="https://github.com/Mateo-Manchola12/webrtc-demo">github.com/Mateo-Manchola12/webrtc-demo</a>
   </div>
 </div>
 
 <!--
 [25:00 - 27:00]
+- Invitar a escanear el QR ahora para que vayan clonando y ojeando el repo mientras recorremos el código.
 - Explicar la estructura de ramas del repo:
   - Si queréis practicar en casa sin pelearos con CSS ni Socket.IO, hacéis `git checkout 0-base-project`.
   - Si os atascáis en algún paso, podéis saltar a la rama siguiente o mirar `main` con todo resuelto.

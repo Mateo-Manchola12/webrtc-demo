@@ -323,3 +323,47 @@ section::after {
   text-decoration: none;
   font-size: 0.85em;
 }
+
+.code-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.78fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: stretch;
+  margin-top: 22px;
+  text-align: left;
+}
+
+.code-layout .grid-4 {
+  gap: 14px;
+  margin-top: 0;
+}
+
+.code-layout .card {
+  padding: 16px 18px;
+}
+
+.qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.qr-card .badge {
+  margin-bottom: 0;
+}
+
+.qr-card p {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 0.78em;
+}
+
+.qr-card a {
+  color: #93c5fd;
+  text-decoration: none;
+  font-size: 0.6em;
+  white-space: nowrap;
+}
