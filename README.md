@@ -127,6 +127,19 @@ Sustituye los placeholders por la negociación WebRTC real y conecta cámara y m
   - Envía el stream local a `WebrtcService.setLocalStream()` al obtener permisos y lo limpia al salir.
   - Conecta `remoteStream` directamente a `WebrtcService.remoteStream` para mostrar el vídeo del otro participante en `<video #remoteVideo>`.
 
+## Qué incluye el Hito 3 (`3-datachannel-chat`)
+
+Añade mensajería P2P directa mediante `RTCDataChannel`, enviando los mensajes entre navegadores sin pasar por el servidor de señalización:
+
+- **Canal de datos P2P** (`src/app/services/webrtc.service.ts`):
+  - El creador abre `pc.createDataChannel('chat')` antes de `createOffer()` para negociar SCTP en el SDP inicial.
+  - El invitado recibe el canal a través de `pc.ondatachannel`.
+  - `setupDataChannel()` gestiona `onopen`, `onclose`, `onerror` y `onmessage`, exponiendo la señal `dataChannelOpen`, `sendChatMessage(text)` y `onChatMessage(listener)`.
+  - Limpieza del canal de datos en `closeConnection()`.
+- **Chat P2P en el servicio de mensajes y la UI** (`src/app/services/message.service.ts` + `src/app/pages/call.page.ts`):
+  - `MessageService` envía cada mensaje por `WebrtcService.sendChatMessage()` y escucha los entrantes con `WebrtcService.onChatMessage()`, manteniendo los avisos de sistema (`peer-joined` / `peer-left`) por Socket.IO.
+  - `CallPage` muestra en la cabecera si el chat P2P está conectado y habilita el formulario en cuanto el `RTCDataChannel` queda abierto.
+
 ---
 
 ## Estructura del proyecto
@@ -148,8 +161,8 @@ src/
     └── services/
         ├── socket.service.ts        # Cliente Socket.IO tipado
         ├── room.service.ts          # Gestión de salas
-        ├── message.service.ts       # Estado del chat y avisos de sala
-        └── webrtc.service.ts        # Conexión WebRTC, señalización y media P2P
+        ├── message.service.ts       # Historial del chat P2P y avisos de sala
+        └── webrtc.service.ts        # Conexión WebRTC, señalización, media y DataChannel P2P
 ```
 
 ---
